@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>그리드 이미지 분할기</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background: #f5f5f5;
+  color: #1a1a1a;
+  min-height: 100vh;
+}
+
+header {
+  background: #fff;
+  border-bottom: 1px solid #e5e5e5;
+  padding: 14px 24px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+header h1 { font-size: 16px; font-weight: 600; }
+header span { font-size: 13px; color: #888; }
+
+.layout {
+  display: flex;
+  gap: 0;
+  min-height: calc(100vh - 53px);
+}
+
+/* 사이드바 */
+.sidebar {
+  width: 260px;
+  flex-shrink: 0;
+  background: #fff;
+  border-right: 1px solid #e5e5e5;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.section-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: #888;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  margin-bottom: 8px;
+}
+
+#upload-zone {
+  border: 1.5px dashed #ccc;
+  border-radius: 10px;
+  padding: 20px 12px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color .15s, background .15s;
+  background: #fafafa;
+}
+#upload-zone:hover { border-color: #666; background: #f0f0f0; }
+#upload-zone svg { display: block; margin: 0 auto 8px; opacity: .5; }
+#upload-zone p { font-size: 12px; color: #666; line-height: 1.5; }
+
+.ctrl-block { display: flex; flex-direction: column; gap: 10px; }
+
+.ctrl-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ctrl-row label { font-size: 13px; color: #555; width: 28px; flex-shrink: 0; }
+
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  border: 1px solid #ddd;
+  border-radius: 7px;
+  overflow: hidden;
+}
+.stepper button {
+  width: 30px; height: 30px;
+  border: none; background: #f5f5f5;
+  font-size: 16px; cursor: pointer; color: #333;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}
+.stepper button:hover { background: #eee; }
+.stepper input[type=number] {
+  width: 42px; height: 30px;
+  border: none; border-left: 1px solid #ddd; border-right: 1px solid #ddd;
+  text-align: center; font-size: 14px; font-weight: 600;
+  background: #fff; color: #1a1a1a;
+  -moz-appearance: textfield;
+}
+.stepper input[type=number]::-webkit-inner-spin-button,
+.stepper input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; }
+
+.hint { font-size: 11px; color: #999; line-height: 1.5; }
+.hint b { color: #e03; }
+.hint span { color: #36f; }
+
+.divider { border: none; border-top: 1px solid #eee; }
+
+.btn {
+  display: flex; align-items: center; justify-content: center;
+  gap: 7px; padding: 0 14px; height: 36px;
+  border-radius: 8px; border: 1px solid #ddd;
+  background: #fff; color: #1a1a1a;
+  font-size: 13px; font-weight: 500; cursor: pointer;
+  transition: background .12s, border-color .12s;
+  width: 100%;
+}
+.btn:hover { background: #f5f5f5; border-color: #bbb; }
+.btn:active { background: #eee; transform: scale(.98); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn.primary {
+  background: #1a1a1a; color: #fff; border-color: #1a1a1a;
+}
+.btn.primary:hover { background: #333; }
+.btn.accent {
+  background: #1a56db; color: #fff; border-color: #1a56db;
+}
+.btn.accent:hover { background: #1547c0; }
+
+#status {
+  font-size: 12px; color: #666; line-height: 1.5;
+  min-height: 1.4em;
+}
+
+/* 메인 영역 */
+.main {
+  flex: 1;
+  padding: 24px;
+  overflow-x: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+#canvas-wrap {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+  cursor: default;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 2px 12px rgba(0,0,0,.12);
+}
+#main-canvas { display: block; }
+#drag-canvas { position: absolute; top: 0; left: 0; }
+
+/* 셀 그리드 */
+#cell-section { display: none; }
+#cell-section h2 { font-size: 14px; font-weight: 600; margin-bottom: 12px; }
+#cell-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.cell-card {
+  background: #fff;
+  border: 1px solid #e5e5e5;
+  border-radius: 8px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.cell-card canvas { display: block; width: 100%; }
+.cell-card-foot {
+  padding: 6px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid #f0f0f0;
+}
+.cell-card-foot span { font-size: 10px; color: #999; }
+.cell-dl-btn {
+  display: flex; align-items: center; gap: 4px;
+  padding: 3px 8px; border-radius: 5px;
+  border: 1px solid #ddd; background: #fff;
+  font-size: 11px; font-weight: 500; color: #333;
+  cursor: pointer; transition: background .1s;
+}
+.cell-dl-btn:hover { background: #f0f0f0; border-color: #bbb; }
+
+/* empty state */
+#empty-state {
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  min-height: 300px; color: #bbb; gap: 12px;
+}
+#empty-state p { font-size: 14px; }
+</style>
+</head>
+<body>
+
+<header>
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1a1a1a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/>
+  </svg>
+  <h1>그리드 이미지 분할기</h1>
+  <span>행/열 분할선을 드래그로 미세 조정 후 개별 또는 ZIP 다운로드</span>
+</header>
+
+<div class="layout">
+  <aside class="sidebar">
+
+    <div>
+      <div class="section-title">이미지 업로드</div>
+      <div id="upload-zone" onclick="document.getElementById('fi').click()">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="2"/><polyline points="8 12 12 8 16 12"/><line x1="12" y1="8" x2="12" y2="17"/>
+        </svg>
+        <p>클릭하거나<br>이미지를 드래그</p>
+        <p style="font-size:11px;margin-top:4px;color:#aaa">JPG · PNG · WebP · GIF</p>
+      </div>
+      <input type="file" id="fi" accept="image/*" style="display:none">
+    </div>
+
+    <hr class="divider">
+
+    <div class="ctrl-block">
+      <div class="section-title">분할 설정</div>
+      <div class="ctrl-row">
+        <label>행</label>
+        <div class="stepper">
+          <button onclick="changeGrid('r',-1)">−</button>
+          <input type="number" id="ri" value="2" min="1" max="20" oninput="setGrid()">
+          <button onclick="changeGrid('r',1)">+</button>
+        </div>
+      </div>
+      <div class="ctrl-row">
+        <label>열</label>
+        <div class="stepper">
+          <button onclick="changeGrid('c',-1)">−</button>
+          <input type="number" id="ci" value="3" min="1" max="20" oninput="setGrid()">
+          <button onclick="changeGrid('c',1)">+</button>
+        </div>
+      </div>
+      <button class="btn" onclick="resetLines()">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-3.33"/></svg>
+        균등 초기화
+      </button>
+      <p class="hint">
+        <b>빨간 선</b> = 행 분할 &nbsp; <span>파란 선</span> = 열 분할<br>
+        선 위에서 드래그로 위치 조정
+      </p>
+    </div>
+
+    <hr class="divider">
+
+    <div>
+      <div class="section-title">실행</div>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <button class="btn primary" id="btn-cut" onclick="cutCells()" disabled>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>
+          이미지 자르기
+        </button>
+        <button class="btn accent" id="btn-zip" onclick="downloadZip()" disabled>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          전체 ZIP 다운로드
+        </button>
+      </div>
+    </div>
+
+    <div id="status"></div>
+
+  </aside>
+
+  <main class="main">
+    <div id="empty-state">
+      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" opacity=".3">
+        <rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/>
+      </svg>
+      <p>이미지를 업로드하면 여기에 표시됩니다</p>
+    </div>
+
+    <div id="canvas-wrap" style="display:none">
+      <canvas id="main-canvas"></canvas>
+      <canvas id="drag-canvas"></canvas>
+    </div>
+
+    <div id="cell-section">
+      <h2 id="cell-title"></h2>
+      <div id="cell-grid"></div>
+    </div>
+  </main>
+</div>
+
+<script>
+var img = null, rows = 2, cols = 3;
+var hLines = [], vLines = [], cells = [];
+var dW = 0, dH = 0, natW = 0, natH = 0;
+var dragType = null, dragIdx = -1, isDragging = false;
+
+var fi = document.getElementById('fi');
+var mc = document.getElementById('main-canvas');
+var mctx = mc.getContext('2d');
+var dc = document.getElementById('drag-canvas');
+var dctx = dc.getContext('2d');
+var cw = document.getElementById('canvas-wrap');
+var btnCut = document.getElementById('btn-cut');
+var btnZip = document.getElementById('btn-zip');
+var st = document.getElementById('status');
+var cg = document.getElementById('cell-grid');
+var cs = document.getElementById('cell-section');
+var ct = document.getElementById('cell-title');
+var empty = document.getElementById('empty-state');
+var zone = document.getElementById('upload-zone');
+
+// Upload
+zone.addEventListener('dragover', function(e) { e.preventDefault(); zone.style.borderColor='#666'; });
+zone.addEventListener('dragleave', function() { zone.style.borderColor='#ccc'; });
+zone.addEventListener('drop', function(e) {
+  e.preventDefault(); zone.style.borderColor='#ccc';
+  if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+});
+fi.addEventListener('change', function() { if (fi.files[0]) loadFile(fi.files[0]); });
+
+function loadFile(file) {
+  var reader = new FileReader();
+  reader.onload = function(ev) {
+    var tmp = new Image();
+    tmp.onload = function() {
+      img = tmp;
+      natW = img.naturalWidth; natH = img.naturalHeight;
+      var maxW = Math.min(900, window.innerWidth - 310);
+      var maxH = window.innerHeight - 120;
+      var scale = Math.min(1, maxW / natW, maxH / natH);
+      dW = Math.round(natW * scale);
+      dH = Math.round(natH * scale);
+      [mc, dc].forEach(function(cv) {
+        cv.width = dW; cv.height = dH;
+        cv.style.width = dW + 'px'; cv.style.height = dH + 'px';
+      });
+      mctx.drawImage(img, 0, 0, dW, dH);
+      empty.style.display = 'none';
+      cw.style.display = 'inline-block';
+      btnCut.disabled = false;
+      btnZip.disabled = true;
+      cg.innerHTML = '';
+      cs.style.display = 'none';
+      st.textContent = '원본: ' + natW + ' × ' + natH + 'px';
+      resetLines();
+    };
+    tmp.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function changeGrid(t, d) {
+  if (t === 'r') { rows = Math.max(1, Math.min(20, rows + d)); document.getElementById('ri').value = rows; }
+  else { cols = Math.max(1, Math.min(20, cols + d)); document.getElementById('ci').value = cols; }
+  resetLines();
+}
+function setGrid() {
+  rows = Math.max(1, Math.min(20, parseInt(document.getElementById('ri').value) || 1));
+  cols = Math.max(1, Math.min(20, parseInt(document.getElementById('ci').value) || 1));
+  resetLines();
+}
+function resetLines() {
+  hLines = []; for (var i = 1; i < rows; i++) hLines.push(Math.round(dH * i / rows));
+  vLines = []; for (var i = 1; i < cols; i++) vLines.push(Math.round(dW * i / cols));
+  drawLines();
+  cg.innerHTML = '';
+  cs.style.display = 'none';
+  btnZip.disabled = true;
+}
+
+function drawLines() {
+  dctx.clearRect(0, 0, dW, dH);
+  // Horizontal (red)
+  hLines.forEach(function(y) {
+    dctx.save();
+    dctx.setLineDash([6, 3]);
+    dctx.strokeStyle = 'rgba(220,40,40,0.85)';
+    dctx.lineWidth = 1.5;
+    dctx.beginPath(); dctx.moveTo(0, y); dctx.lineTo(dW, y); dctx.stroke();
+    dctx.setLineDash([]);
+    dctx.fillStyle = 'rgba(220,40,40,0.9)';
+    rrect(dctx, dW/2 - 20, y - 8, 40, 16, 5); dctx.fill();
+    dctx.fillStyle = '#fff'; dctx.font = 'bold 9px sans-serif';
+    dctx.textAlign = 'center'; dctx.textBaseline = 'middle';
+    dctx.fillText(Math.round(y / dH * natH) + 'px', dW/2, y);
+    dctx.restore();
+  });
+  // Vertical (blue)
+  vLines.forEach(function(x) {
+    dctx.save();
+    dctx.setLineDash([6, 3]);
+    dctx.strokeStyle = 'rgba(26,86,219,0.85)';
+    dctx.lineWidth = 1.5;
+    dctx.beginPath(); dctx.moveTo(x, 0); dctx.lineTo(x, dH); dctx.stroke();
+    dctx.setLineDash([]);
+    dctx.fillStyle = 'rgba(26,86,219,0.9)';
+    rrect(dctx, x - 8, dH/2 - 20, 16, 40, 5); dctx.fill();
+    dctx.translate(x, dH/2); dctx.rotate(-Math.PI/2);
+    dctx.fillStyle = '#fff'; dctx.font = 'bold 9px sans-serif';
+    dctx.textAlign = 'center'; dctx.textBaseline = 'middle';
+    dctx.fillText(Math.round(x / dW * natW) + 'px', 0, 0);
+    dctx.restore();
+  });
+}
+
+function rrect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x+r, y); ctx.lineTo(x+w-r, y); ctx.quadraticCurveTo(x+w, y, x+w, y+r);
+  ctx.lineTo(x+w, y+h-r); ctx.quadraticCurveTo(x+w, y+h, x+w-r, y+h);
+  ctx.lineTo(x+r, y+h); ctx.quadraticCurveTo(x, y+h, x, y+h-r);
+  ctx.lineTo(x, y+r); ctx.quadraticCurveTo(x, y, x+r, y);
+  ctx.closePath();
+}
+
+var HIT = 12;
+function hitTest(px, py) {
+  for (var i = 0; i < hLines.length; i++) if (Math.abs(py - hLines[i]) <= HIT) return {type:'h', idx:i};
+  for (var i = 0; i < vLines.length; i++) if (Math.abs(px - vLines[i]) <= HIT) return {type:'v', idx:i};
+  return null;
+}
+function getPos(e) {
+  var rect = dc.getBoundingClientRect();
+  var scaleX = dW / rect.width, scaleY = dH / rect.height;
+  var cl = e.touches ? e.touches[0] : e;
+  return { x: (cl.clientX - rect.left) * scaleX, y: (cl.clientY - rect.top) * scaleY };
+}
+
+dc.addEventListener('mousemove', function(e) {
+  if (isDragging) return;
+  var p = getPos(e); var h = hitTest(p.x, p.y);
+  dc.style.cursor = h ? (h.type==='h' ? 'ns-resize' : 'ew-resize') : 'default';
+});
+dc.addEventListener('mousedown', function(e) {
+  var p = getPos(e); var h = hitTest(p.x, p.y);
+  if (!h) return;
+  e.preventDefault();
+  isDragging = true; dragType = h.type; dragIdx = h.idx;
+});
+document.addEventListener('mousemove', function(e) {
+  if (!isDragging) return;
+  e.preventDefault(); moveLine(getPos(e));
+});
+document.addEventListener('mouseup', function() { isDragging = false; dragType = null; dragIdx = -1; });
+dc.addEventListener('touchstart', function(e) {
+  var p = getPos(e); var h = hitTest(p.x, p.y);
+  if (!h) return;
+  e.preventDefault(); isDragging = true; dragType = h.type; dragIdx = h.idx;
+}, { passive: false });
+document.addEventListener('touchmove', function(e) {
+  if (!isDragging) return; e.preventDefault(); moveLine(getPos(e));
+}, { passive: false });
+document.addEventListener('touchend', function() { isDragging = false; dragType = null; dragIdx = -1; });
+
+function moveLine(p) {
+  var mg = 8;
+  if (dragType === 'h') {
+    var mn = dragIdx === 0 ? mg : hLines[dragIdx-1] + mg;
+    var mx = dragIdx === hLines.length-1 ? dH - mg : hLines[dragIdx+1] - mg;
+    hLines[dragIdx] = Math.max(mn, Math.min(mx, Math.round(p.y)));
+  } else {
+    var mn = dragIdx === 0 ? mg : vLines[dragIdx-1] + mg;
+    var mx = dragIdx === vLines.length-1 ? dW - mg : vLines[dragIdx+1] - mg;
+    vLines[dragIdx] = Math.max(mn, Math.min(mx, Math.round(p.x)));
+  }
+  drawLines();
+}
+
+// ── Cut ──────────────────────────────────────
+function cutCells() {
+  if (!img) return;
+  cells = []; cg.innerHTML = '';
+  var xN = [0];
+  vLines.forEach(function(x) { xN.push(Math.round(x / dW * natW)); });
+  xN.push(natW);
+  var yN = [0];
+  hLines.forEach(function(y) { yN.push(Math.round(y / dH * natH)); });
+  yN.push(natH);
+  var numR = yN.length - 1, numC = xN.length - 1;
+  var tw = 120;
+
+  for (var r = 0; r < numR; r++) {
+    for (var c = 0; c < numC; c++) {
+      var sx = xN[c], sy = yN[r], sw = xN[c+1]-xN[c], sh = yN[r+1]-yN[r];
+      var fc = document.createElement('canvas');
+      fc.width = sw; fc.height = sh;
+      fc.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+      var dataUrl = fc.toDataURL('image/png');
+      var fname = 'cell_r' + (r+1) + '_c' + (c+1) + '.png';
+      cells.push({ dataUrl: dataUrl, name: fname, w: sw, h: sh });
+
+      // Thumbnail card
+      var th = Math.round(tw * sh / sw);
+      var card = document.createElement('div');
+      card.className = 'cell-card';
+      card.style.width = tw + 'px';
+
+      var tc = document.createElement('canvas');
+      tc.width = tw; tc.height = th;
+      tc.style.width = tw + 'px'; tc.style.height = th + 'px';
+      tc.getContext('2d').drawImage(fc, 0, 0, sw, sh, 0, 0, tw, th);
+
+      var foot = document.createElement('div');
+      foot.className = 'cell-card-foot';
+
+      var lbl = document.createElement('span');
+      lbl.textContent = (r+1) + '행 ' + (c+1) + '열';
+
+      var dlBtn = document.createElement('button');
+      dlBtn.className = 'cell-dl-btn';
+      dlBtn.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> 저장';
+      (function(u, n) {
+        dlBtn.addEventListener('click', function() { triggerDownload(u, n); });
+      })(dataUrl, fname);
+
+      foot.appendChild(lbl);
+      foot.appendChild(dlBtn);
+      card.appendChild(tc);
+      card.appendChild(foot);
+      cg.appendChild(card);
+    }
+  }
+
+  ct.textContent = numR + '행 × ' + numC + '열  —  총 ' + (numR*numC) + '개 셀';
+  cs.style.display = 'block';
+  btnZip.disabled = false;
+  st.textContent = numR + '×' + numC + ' = ' + (numR*numC) + '개 생성 완료';
+}
+
+// ── Download helpers (실제 브라우저에서 완전 동작) ──
+function triggerDownload(dataUrl, filename) {
+  var a = document.createElement('a');
+  a.href = dataUrl;
+  a.download = filename;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function() { document.body.removeChild(a); }, 200);
+}
+
+async function downloadZip() {
+  if (!cells.length) return;
+  btnZip.disabled = true;
+  btnZip.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"/><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="7.76" y2="16.24"/><line x1="16.24" y1="7.76" x2="19.07" y2="4.93"/></svg> 생성 중...';
+
+  var zip = new JSZip();
+  var folder = zip.folder('sliced_images');
+  cells.forEach(function(item) {
+    var b64 = item.dataUrl.split(',')[1];
+    folder.file(item.name, b64, { base64: true });
+  });
+
+  try {
+    var blob = await zip.generateAsync({ type: 'blob' });
+    var url = URL.createObjectURL(blob);
+    triggerDownload(url, 'sliced_images.zip');
+    setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+  } catch(e) {
+    // fallback: base64 data URI
+    var b64zip = await zip.generateAsync({ type: 'base64' });
+    triggerDownload('data:application/zip;base64,' + b64zip, 'sliced_images.zip');
+  }
+
+  btnZip.disabled = false;
+  btnZip.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> 전체 ZIP 다운로드';
+}
+</script>
+</body>
+</html>
